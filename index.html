@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%236b1020'/><path d='M26 22l16 10-16 10z' fill='%23e3b04b'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 
@@ -77,8 +77,7 @@
      <p id="pPlot" class="plot"></p>
      <div class="fgrid">
       <div class="w2"><label>Puanın</label><div class="stars" id="stars" role="radiogroup" aria-label="Puan"></div></div>
-      <div class="w2"><label for="fWith">Kiminle?</label><input id="fWith" placeholder="Tek başıma, abimle…"></div>
-      <div class="w2"><label for="fNote">Tek cümlelik yorumun</label><input id="fNote" placeholder="Sonu beni mahvetti."></div>
+      <div class="w2"><label for="fNote">Yorumun <span class="opt">(isteğe bağlı)</span></label><input id="fNote" placeholder="Sonu beni mahvetti."></div>
      </div>
      <div class="row" style="margin-top:16px">
       <button class="go" type="button" id="save">Damgayı bas</button>
@@ -101,6 +100,21 @@
   </div>
  </div>
  <div class="wall" id="wall"></div>
+</section>
+
+<section class="taste" id="zevk">
+ <div class="wrap tasteIn">
+  <div class="tLeft">
+   <span class="tKicker">Film zevkin</span>
+   <h2 id="tTitle">Henüz keşfediliyor…</h2>
+   <p id="tSub" class="tSub">İlk filmlerini ekledikçe sinema kişiliğin ortaya çıkacak.</p>
+   <div class="tProg"><div class="tProgBar"><i id="tProgFill"></i></div><span id="tProgTxt">0 / 50 film</span></div>
+  </div>
+  <div class="tRight">
+   <div class="tBars" id="tBars"></div>
+   <div class="tFacts" id="tFacts"></div>
+  </div>
+ </div>
 </section>
 
 <section class="badges wrap" id="rozetler">

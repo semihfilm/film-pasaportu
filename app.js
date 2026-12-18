@@ -126,7 +126,6 @@ $("stars").addEventListener("click", e => { const b = e.target.closest("button")
 function openPick(m, existing) {
   draft = m;
   rating = existing?.rating || 0; drawStars();
-  $("fWith").value = existing?.with_whom || "";
   $("fNote").value = existing?.note || "";
   $("pPost").innerHTML = m.poster ? `<img src="${IMG(m.poster, "w500")}" alt="${esc(m.title)} afişi">` : "";
   $("pTitle").textContent = m.title;
@@ -147,7 +146,7 @@ $("save").addEventListener("click", async () => {
     tmdb_id: draft.tmdb_id || null, title: draft.title, original: draft.original || null, year: draft.year || null,
     country: draft.country || null, genres: draft.genres || [], director: draft.director || null, runtime: draft.runtime || null,
     plot: draft.plot || null, poster: draft.poster || null,
-    rating, watched: (editId && films.find(x => x.id === editId)?.watched) || null, with_whom: $("fWith").value.trim() || null, note: $("fNote").value.trim() || null
+    rating, watched: (editId && films.find(x => x.id === editId)?.watched) || null, note: $("fNote").value.trim() || null
   };
   const before = B.filter(b => b[3]()).length;
   $("save").disabled = true;
@@ -210,6 +209,7 @@ function renderWall() {
       <div class="act"><button data-a="edit">Düzenle</button><button data-a="del">Sil</button></div></article>`;
   }).join("");
   lastNew = null;
+  observeReveal();
 }
 
 // ---------- unvan & rozetler ----------
@@ -239,7 +239,7 @@ const B = [
 ];
 function renderTop() {
   const n = films.length, cs = countries();
-  $("sFilm").textContent = n; $("sCountry").textContent = cs.length; $("sHours").textContent = Math.round(mins() / 60);
+  countTo($("sFilm"), n); countTo($("sCountry"), cs.length); countTo($("sHours"), Math.round(mins() / 60));
   const rs = films.filter(f => f.rating); $("sAvg").textContent = rs.length ? (rs.reduce((a, f) => a + f.rating, 0) / rs.length).toFixed(1) : "–";
   $("flags").textContent = cs.map(flag).join(" ");
   let i = 0; while (i + 1 < LV.length && n >= LV[i + 1][0]) i++;
@@ -253,9 +253,89 @@ function renderTop() {
   if (cs.includes(fc)) $("fltC").value = fc; if (G.includes(fg)) $("fltG").value = fg;
   $("pageInfo").textContent = n ? `${n} afiş, ${cs.length} ülke. Sıradaki durak neresi?` : "Damgalı afişler burada birikecek.";
   const e = B.filter(b => b[3]()); $("badgeInfo").textContent = `${B.length} rozetten ${e.length} tanesi senin.`;
-  $("bgrid").innerHTML = B.map(b => `<div class="badge${b[3]() ? " on" : ""}"><div class="ic">${esc(b[0])}</div><b>${esc(b[1])}</b><small>${esc(b[2])}</small></div>`).join("");
+  const earnedNow = new Set(e.map(b => b[1]));
+  $("bgrid").innerHTML = B.map(b => `<div class="badge${earnedNow.has(b[1]) ? " on" : ""}${earnedNow.has(b[1]) && prevEarned && !prevEarned.has(b[1]) ? " pop" : ""}"><div class="ic">${esc(b[0])}</div><b>${esc(b[1])}</b><small>${esc(b[2])}</small></div>`).join("");
+  prevEarned = earnedNow;
 }
-function render() { renderTop(); renderWall(); }
+function render() { renderTop(); renderTaste(); renderWall(); observeReveal(); }
+
+// ---------- film zevki (ilk 50 film) ----------
+const TASTE = [
+  [/dram/i, "Duygu Avcısı", "Hikâyesi insanı içinden vuran filmler senin alanın."],
+  [/gerilim/i, "Gerilim Bağımlısı", "Koltuğun ucunda oturmadan film izlemiş sayılmıyorsun."],
+  [/komedi/i, "Kahkaha Kaşifi", "Film bitince yüzünde gülümseme kalsın istiyorsun."],
+  [/bilim/i, "Gelecek Yolcusu", "Başka dünyalar, başka zamanlar… kafa yakan fikirler seni çekiyor."],
+  [/korku/i, "Karanlık Sever", "Işıklar kapalıyken izlenen filmler tam sana göre."],
+  [/suç/i, "Sokakların Dedektifi", "Soygunlar, çeteler, polisiye… suç dünyası seni büyülüyor."],
+  [/gizem/i, "Bulmaca Çözücü", "Sonu tahmin edilemeyen filmlerin peşindesin."],
+  [/animasyon/i, "Çizgi Ruhlu", "Çizimle anlatılan hikâyelerin büyüsüne kapılmışsın."],
+  [/romantik/i, "Romantik Ruh", "Aşk hikâyeleri senin için her zaman bir bilet daha demek."],
+  [/aksiyon/i, "Adrenalin Avcısı", "Kovalamaca, patlama, hız… nabız yükselsin istiyorsun."],
+  [/macera/i, "Maceraperest", "Yola çıkan karakterler ve uzak diyarlar seni çağırıyor."],
+  [/fantastik/i, "Hayalperest", "Gerçekliğin sınırlarını zorlayan dünyalarda yaşıyorsun."],
+  [/savaş/i, "Cephe Muhabiri", "Savaşın insana dokunan hikâyeleri seni etkiliyor."],
+  [/tarih/i, "Zaman Yolcusu", "Geçmişin hikâyelerini perdede yeniden yaşamayı seviyorsun."],
+  [/belgesel/i, "Gerçek Peşinde", "Kurgudan çok gerçeğin kendisi seni ilgilendiriyor."],
+  [/müzik/i, "Ritim Tutkunu", "Müziğin anlattığı hikâyeler sende ayrı bir yer tutuyor."],
+  [/aile/i, "Sıcak Yuva Sinefili", "Herkesle birlikte izlenebilen sıcak filmleri seviyorsun."],
+  [/batı|western/i, "Yalnız Kovboy", "Tozlu kasabalar ve düelloların havası sende başka."]
+];
+const TASTE_N = 50;
+function renderTaste() {
+  const base = films.slice().sort((x, y) => (x.created_at || "").localeCompare(y.created_at || "")).slice(0, TASTE_N);
+  const n = base.length;
+  $("tProgFill").style.width = Math.min(100, n / TASTE_N * 100) + "%";
+  $("tProgTxt").textContent = n >= TASTE_N ? `İlk ${TASTE_N} filmine göre kesinleşti ✓` : `${n} / ${TASTE_N} film · 50'de kesinleşir`;
+  if (!n) { $("tTitle").textContent = "Henüz keşfediliyor…"; $("tSub").textContent = "İlk filmlerini ekledikçe sinema kişiliğin ortaya çıkacak."; $("tBars").innerHTML = ""; $("tFacts").innerHTML = ""; return; }
+  const cnt = {};
+  base.forEach(f => (f.genres || []).forEach(g => cnt[g] = (cnt[g] || 0) + 1));
+  const top = Object.entries(cnt).sort((x, y) => y[1] - x[1]).slice(0, 5);
+  if (!top.length) { $("tTitle").textContent = "Tür bilgisi bekleniyor"; $("tSub").textContent = "Eklediğin filmlerde tür bilgisi yok."; $("tBars").innerHTML = ""; }
+  else {
+    const pick = g => TASTE.find(t => t[0].test(g));
+    const t1 = pick(top[0][0]);
+    const close = top[1] && top[1][1] >= top[0][1] * 0.85 && pick(top[1][0]);
+    $("tTitle").textContent = t1 ? (close && close !== t1 ? `${t1[1]} × ${close[1]}` : t1[1]) : `${top[0][0]} Tutkunu`;
+    $("tSub").textContent = (t1 ? t1[2] + " " : "") + `Filmlerinde ${top[0][0].toLocaleLowerCase("tr")} oranı %${Math.round(top[0][1] / n * 100)}.`;
+    $("tBars").innerHTML = top.map(([g, c], i) => `<div class="tRow" style="--d:${i * 90}ms"><span class="tName">${esc(g)}</span><div class="tTrack"><i data-w="${Math.round(c / n * 100)}"></i></div><span class="tPct">%${Math.round(c / n * 100)}</span></div>`).join("");
+    requestAnimationFrame(() => requestAnimationFrame(() => $("tBars").querySelectorAll("i").forEach(el => el.style.width = el.dataset.w + "%")));
+  }
+  const cc = {}; base.forEach(f => f.country && (cc[f.country] = (cc[f.country] || 0) + 1));
+  const topC = Object.entries(cc).sort((x, y) => y[1] - x[1])[0];
+  const rs = base.filter(f => f.rating); const avg = rs.length ? rs.reduce((s, f) => s + f.rating, 0) / rs.length : 0;
+  const yrs = base.map(f => f.year).filter(Boolean); const dec = yrs.length ? Math.floor(yrs.reduce((s, y) => s + y, 0) / yrs.length / 10) * 10 : 0;
+  const facts = [];
+  if (topC) facts.push([flag(topC[0]), "En sevdiğin durak", cname(topC[0])]);
+  if (avg) facts.push(["★", "Puan ortalaman", avg.toFixed(1) + (avg >= 4 ? " · cömert" : avg <= 2.5 ? " · zor beğenen" : " · dengeli")]);
+  if (dec) facts.push(["🎞", "Favori dönemin", dec + "'" + ({0:"ler",10:"lar",20:"ler",30:"lar",40:"lar",50:"ler",60:"lar",70:"ler",80:"ler",90:"lar"}[dec % 100] || "ler")]);
+  $("tFacts").innerHTML = facts.map(([i, k, v]) => `<div class="tFact"><span class="tIc">${esc(i)}</span><span><small>${esc(k)}</small><b>${esc(v)}</b></span></div>`).join("");
+}
+
+// ---------- animasyon yardımcıları ----------
+let prevEarned = null;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function countTo(el, to) {
+  const from = +el.dataset.v || 0; el.dataset.v = to;
+  if (reduceMotion || from === to) { el.textContent = to; return; }
+  const t0 = performance.now(), dur = 700;
+  const step = t => { const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = Math.round(from + (to - from) * e); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); } }), { threshold: .12 }) : null;
+function observeReveal() {
+  document.querySelectorAll(".reveal:not(.in), .film:not(.in), .badge:not(.in)").forEach((el, i) => {
+    el.style.setProperty("--i", i % 8);
+    if (io && !reduceMotion) io.observe(el); else el.classList.add("in");
+  });
+}
+// afişe 3B eğim
+document.addEventListener("pointermove", e => {
+  if (reduceMotion) return;
+  const p = e.target.closest && e.target.closest(".post"); if (!p) return;
+  const r = p.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+  p.style.transform = `perspective(700px) rotateY(${x * 10}deg) rotateX(${-y * 10}deg) translateY(-4px)`;
+});
+document.addEventListener("pointerout", e => { const p = e.target.closest && e.target.closest(".post"); if (p && !p.contains(e.relatedTarget)) p.style.transform = ""; });
 
 // ---------- izlenecekler ----------
 function renderWl() {
