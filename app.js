@@ -120,8 +120,8 @@ $("results").addEventListener("click", async e => {
 });
 
 // ---------- toplu ekleme ----------
-$("bulkBtn").addEventListener("click", () => { $("bulkBox").hidden = !$("bulkBox").hidden; if (!$("bulkBox").hidden) $("bulkText").focus(); });
-$("bulkGo").addEventListener("click", async () => {
+$("bulkBtn")?.addEventListener("click", () => { $("bulkBox").hidden = !$("bulkBox").hidden; if (!$("bulkBox").hidden) $("bulkText").focus(); });
+$("bulkGo")?.addEventListener("click", async () => {
   const lines = $("bulkText").value.split(/\n+/).map(s => s.trim()).filter(Boolean);
   if (!lines.length) return;
   $("bulkGo").disabled = true;
