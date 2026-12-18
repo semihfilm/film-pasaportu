@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%236b1020'/><path d='M26 22l16 10-16 10z' fill='%23e3b04b'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -21,6 +21,7 @@
   <label for="lPass">Şifre</label>
   <input id="lPass" type="password" autocomplete="current-password" required>
   <button class="gold" type="submit">Giriş yap</button>
+  <button class="ghost light" type="button" id="loginClose">Vazgeç</button>
   <div class="lErr" id="lErr" aria-live="polite"></div>
  </form>
 </div>
@@ -31,6 +32,7 @@
 </div>
 
 <header class="cover">
+ <button class="authBtn" id="authBtn" type="button">🔑 Giriş</button>
  <div class="wrap">
   <div class="top">
    <div>
@@ -38,7 +40,7 @@
      <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#e3b04b" stroke-width="3"/><circle cx="32" cy="32" r="20" fill="none" stroke="#e3b04b" stroke-width="2"/><path d="M12 32h40M32 12c8 6 8 34 0 40M32 12c-8 6-8 34 0 40" stroke="#e3b04b" stroke-width="2" fill="none"/><rect x="22" y="25" width="20" height="14" rx="2" fill="#6b1020" stroke="#e3b04b" stroke-width="2"/><path d="M29 29l6 3-6 3z" fill="#e3b04b"/></svg>
      <h1>Film Pasaportu</h1>
     </div>
-    <p>Filmin adını yaz, gerisi kendiliğinden gelsin. Her yabancı film, ülkesinin damgasıyla duvarına asılır.</p>
+    <p id="heroSub">İzlediğim filmler, ülke ülke damgalanmış bir pasaportta. Göz at, ara, ilham al.</p>
    </div>
    <div class="lvl" aria-live="polite">
     <span class="sm">Unvanın</span><br>
@@ -57,7 +59,7 @@
  </div>
 </header>
 
-<section class="add wrap" id="ekle">
+<section class="add wrap" id="ekle" hidden>
  <h2>Hangi filmi izledin?</h2>
  <div class="panel">
   <form class="search" id="sForm">
@@ -130,7 +132,7 @@
  <div class="bgrid" id="bgrid"></div>
 </section>
 
-<section class="tonight" id="bu-aksam">
+<section class="tonight" id="bu-aksam" hidden>
  <div class="wrap">
   <h2>Bu akşam ne izlesem?</h2>
   <p class="sub">Kararsız kaldıysan izlenecekler listenden makarayı çevir ya da TMDB'den öneri iste.</p>

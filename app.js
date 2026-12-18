@@ -14,6 +14,7 @@ const IMG = (p, w = "w342") => p ? `https://image.tmdb.org/t/p/${w}${p}` : "";
 const regionName = (() => { try { const dn = new Intl.DisplayNames(["tr"], { type: "region" }); return k => { try { return dn.of(k) || k; } catch { return k; } }; } catch { return k => k; } })();
 const SHORT = { US: "ABD", GB: "Birleşik Krallık", KR: "Güney Kore" };
 const cname = k => SHORT[k] || (k ? regionName(k) : "?");
+const flagImg = (k, cls = "") => /^[A-Z]{2}$/.test(k || "") ? `<img class="flagImg ${cls}" src="https://flagcdn.com/w80/${k.toLowerCase()}.png" alt="${esc(cname(k))} bayrağı" loading="lazy">` : "🎬";
 const flag = k => /^[A-Z]{2}$/.test(k || "") ? String.fromCodePoint(...[...k].map(ch => 127397 + ch.charCodeAt(0))) : "🎬";
 const CONT = {};
 [["Asya", "KR JP CN HK TW IN IR TH ID PH IL LB GE KZ TR SA PS SY AF PK VN MY SG KH BD NP IQ JO AE QA AM AZ MN"],
@@ -65,30 +66,39 @@ async function details(id) {
 let films = [], wl = [], rating = 0, draft = null, editId = null, lastNew = null;
 
 // ---------- giriş ----------
+let owner = false;
+function setOwner(v) {
+  owner = v; document.body.classList.toggle("owner", v);
+  $("ekle").hidden = !v; $("bu-aksam").hidden = !v;
+  $("authBtn").textContent = v ? "Çıkış yap" : "🔑 Giriş";
+  $("heroSub").textContent = v ? "Filmin adını yaz, gerisi kendiliğinden gelsin. Her yabancı film, ülkesinin damgasıyla duvarına asılır." : "İzlediğim filmler, ülke ülke damgalanmış bir pasaportta. Göz at, ara, ilham al.";
+}
 async function boot() {
   const { data } = await sb.auth.getSession();
-  if (data.session) { $("login").hidden = true; await loadAll(); }
-  else $("login").hidden = false;
+  setOwner(!!data.session);
+  await loadAll();
 }
+$("authBtn").addEventListener("click", async () => {
+  if (owner) { await sb.auth.signOut(); wl = []; setOwner(false); await loadAll(); return; }
+  $("login").hidden = false; $("lEmail").focus();
+});
+$("loginClose").addEventListener("click", () => { $("login").hidden = true; });
+$("login").addEventListener("click", e => { if (e.target.id === "login") $("login").hidden = true; });
 $("loginForm").addEventListener("submit", async e => {
   e.preventDefault();
   $("lErr").textContent = "Kontrol ediliyor…";
   const { error } = await sb.auth.signInWithPassword({ email: $("lEmail").value.trim(), password: $("lPass").value });
   if (error) { $("lErr").textContent = "Giriş olmadı: e-posta veya şifre yanlış."; return; }
-  $("lPass").value = ""; $("lErr").textContent = ""; $("login").hidden = true; await loadAll();
+  $("lPass").value = ""; $("lErr").textContent = ""; $("login").hidden = true; setOwner(true); await loadAll();
 });
-$("logout").addEventListener("click", async () => { await sb.auth.signOut(); films = []; wl = []; render(); renderWl(); $("login").hidden = false; });
 
 async function loadAll() {
   $("foot").textContent = "Yükleniyor…";
-  const [a, b] = await Promise.all([
-    sb.from("films").select("*").order("created_at", { ascending: false }),
-    sb.from("watchlist").select("*").order("created_at", { ascending: true })
-  ]);
-  if (a.error || b.error) { $("foot").textContent = "Veriler yüklenemedi: " + (a.error || b.error).message; return; }
-  films = a.data; wl = b.data;
-  $("foot").textContent = "Damgalar Supabase veritabanında. Her cihazdan aynı duvar.";
-  $("logout").hidden = false;
+  const a = await sb.from("films").select("*").order("created_at", { ascending: false });
+  if (a.error) { $("foot").textContent = "Veriler yüklenemedi: " + a.error.message; return; }
+  films = a.data || [];
+  if (owner) { const b = await sb.from("watchlist").select("*").order("created_at", { ascending: true }); wl = b.data || []; }
+  $("foot").textContent = owner ? "Düzenleme modundasın. Değişiklikler anında kaydedilir." : "";
   render(); renderWl();
 }
 
@@ -165,7 +175,7 @@ function openPick(m, existing) {
   $("pPost").innerHTML = m.poster ? `<img src="${IMG(m.poster, "w500")}" alt="${esc(m.title)} afişi">` : "";
   $("pTitle").textContent = m.title;
   $("pSub").textContent = [m.original && m.original !== m.title ? m.original : "", m.year, m.director ? "Yön: " + m.director : "", m.runtime ? m.runtime + " dk" : ""].filter(Boolean).join(" · ");
-  $("pChips").innerHTML = (m.country ? `<span class="chip">${flag(m.country)} ${esc(cname(m.country))}</span>` : "") + (m.genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join("");
+  $("pChips").innerHTML = (m.country ? `<span class="chip">${flagImg(m.country, "chipFlag")} ${esc(cname(m.country))}</span>` : "") + (m.genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join("");
   $("pPlot").textContent = m.plot || "";
   $("save").textContent = existing ? "Kaydet" : "Damgayı bas";
   $("results").innerHTML = ""; $("status").textContent = existing ? "Düzenliyorsun:" : "";
@@ -207,6 +217,7 @@ $("save").addEventListener("click", async () => {
 
 // ---------- duvar ----------
 $("wall").addEventListener("click", async e => {
+  if (!owner) return;
   const rb = e.target.closest("button[data-r]");
   if (rb) {
     const fid = rb.closest(".film").dataset.id, fr = films.find(x => x.id === fid); if (!fr) return;
@@ -249,7 +260,7 @@ function renderWall() {
     const poster = f.poster ? `<img src="${IMG(f.poster)}" alt="${esc(f.title)} afişi" loading="lazy">` : `<div class="fake"><b>${esc(f.title)}</b><small>${esc(f.year || "")}</small></div>`;
     return `<article class="film${f.id === lastNew ? " new" : ""}" data-id="${esc(f.id)}">
       <div class="postWrap"><div class="post" style="--pc:${PC[h % PC.length]}">${poster}</div>
-      <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flag(k)}</span>${esc(cname(k))}</div></div>
+      <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flagImg(k, "stampFlag")}</span>${esc(cname(k))}</div></div>
       <h3>${esc(f.title)}</h3>
       <div class="meta">${esc([f.year, (f.genres || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</div>
       <div class="st" role="radiogroup" aria-label="Puan: ${f.rating || 0} yıldız">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-r="${n}" class="${n <= (f.rating || 0) ? "on" : ""}" aria-label="${n} yıldız">★</button>`).join("")}${f.rating ? "" : `<small class="rateHint">puanla</small>`}</div>
@@ -285,11 +296,21 @@ const B = [
   ["★1", "Acımasız Eleştirmen", "Bir filme 1 yıldız ver", () => films.some(f => f.rating === 1)],
   ["25", "Çeyrek Asır", "25 film izle", () => films.length >= 25]
 ];
+let flagKey = "";
+$("flags").addEventListener("click", e => {
+  const b = e.target.closest(".flagBtn"); if (!b) return;
+  $("fltC").value = b.dataset.c; renderWall();
+  $("pasaport").scrollIntoView({ behavior: "smooth" });
+});
 function renderTop() {
   const n = films.length, cs = countries();
   countTo($("sFilm"), n); countTo($("sCountry"), cs.length); countTo($("sHours"), Math.round(mins() / 60));
   const rs = films.filter(f => f.rating); $("sAvg").textContent = rs.length ? (rs.reduce((a, f) => a + f.rating, 0) / rs.length).toFixed(1) : "–";
-  $("flags").textContent = cs.map(flag).join(" ");
+  const fk = cs.map(k => k + cnt(k)).join();
+  if (fk !== flagKey) {
+    flagKey = fk;
+    $("flags").innerHTML = cs.slice().sort((x, y) => cnt(y) - cnt(x)).map((k, i) => `<button type="button" class="flagBtn" data-c="${esc(k)}" style="--i:${i}" title="${esc(cname(k))} · ${cnt(k)} film" aria-label="${esc(cname(k))}, ${cnt(k)} film">${flagImg(k)}<span class="fc">${cnt(k)}</span></button>`).join("");
+  }
   let i = 0; while (i + 1 < LV.length && n >= LV[i + 1][0]) i++;
   $("lvlName").textContent = LV[i][1];
   if (i + 1 < LV.length) { const a = LV[i][0], b = LV[i + 1][0]; $("lvlBar").style.width = ((n - a) / (b - a) * 100) + "%"; $("lvlNext").textContent = `“${LV[i + 1][1]}” unvanına ${b - n} film kaldı`; }
@@ -353,10 +374,10 @@ function renderTaste() {
   const rs = base.filter(f => f.rating); const avg = rs.length ? rs.reduce((s, f) => s + f.rating, 0) / rs.length : 0;
   const yrs = base.map(f => f.year).filter(Boolean); const dec = yrs.length ? Math.floor(yrs.reduce((s, y) => s + y, 0) / yrs.length / 10) * 10 : 0;
   const facts = [];
-  if (topC) facts.push([flag(topC[0]), "En sevdiğin durak", cname(topC[0])]);
+  if (topC) facts.push([{ img: topC[0] }, "En sevdiğin durak", cname(topC[0])]);
   if (avg) facts.push(["★", "Puan ortalaman", avg.toFixed(1) + (avg >= 4 ? " · cömert" : avg <= 2.5 ? " · zor beğenen" : " · dengeli")]);
   if (dec) facts.push(["🎞", "Favori dönemin", dec + "'" + ({0:"ler",10:"lar",20:"ler",30:"lar",40:"lar",50:"ler",60:"lar",70:"ler",80:"ler",90:"lar"}[dec % 100] || "ler")]);
-  $("tFacts").innerHTML = facts.map(([i, k, v]) => `<div class="tFact"><span class="tIc">${esc(i)}</span><span><small>${esc(k)}</small><b>${esc(v)}</b></span></div>`).join("");
+  $("tFacts").innerHTML = facts.map(([i, k, v]) => `<div class="tFact"><span class="tIc">${typeof i === "object" ? flagImg(i.img, "tFlag") : esc(i)}</span><span><small>${esc(k)}</small><b>${esc(v)}</b></span></div>`).join("");
 }
 
 // ---------- animasyon yardımcıları ----------
