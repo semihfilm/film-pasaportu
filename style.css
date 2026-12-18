@@ -65,6 +65,32 @@ body:not(.owner) .film .act,body:not(.owner) .rateHint{display:none}
 body:not(.owner) .film .st button{pointer-events:none}
 body:not(.owner) .film .st button:not(.on){opacity:.45}
 .login{background:rgba(20,4,8,.78);backdrop-filter:blur(6px);animation:rise .3s both}
+.flagTxt{display:inline-grid;place-items:center;width:46px;height:31px;border-radius:5px;background:#333;color:#fff;font-size:12px;font-weight:700}
+.stamp .flagTxt{width:30px;height:20px;font-size:10px;margin:0 auto 3px}
+/* öneriler */
+.recsec{padding:34px clamp(16px,4vw,40px) 10px}
+.recWall{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:24px 18px;margin-top:16px}
+.recWall:empty{display:none}
+.recCard{animation:rise .5s both}
+.recCard .post{position:relative}
+.recCard.seen .post img{filter:saturate(.6)}
+.seenTag{position:absolute;top:8px;left:8px;background:#0b7a55;color:#fff;font-size:12px;font-weight:700;border-radius:20px;padding:3px 10px}
+.recBy{margin-top:10px;font-size:13px;color:var(--mut)}
+.recBy b{color:var(--ink)}
+.recCard h3{font-size:16px;line-height:1.2;margin:2px 0}
+.recCard .meta{font-size:13px;color:var(--mut)}
+.recCard .act{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.recCard .act button{min-height:34px;font-size:13px;padding:0 10px}
+.recCard .act button:not(.gold){background:transparent;color:var(--mut);border:1px solid var(--line)}
+.recForm{max-width:760px}
+.recForm h3{margin:0;font-size:22px}
+.rfGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px}
+.rResults{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px;margin-top:12px}
+.rPicked{display:flex;gap:12px;align-items:center;margin-top:12px;background:light-dark(#f3ece4,#2a201b);border-radius:12px;padding:10px;animation:rise .3s both}
+.rPicked img{width:60px;height:90px;object-fit:cover;border-radius:6px}
+.rPicked div{display:grid;gap:4px;justify-items:start}
+.recDone{max-width:760px;font-size:17px;animation:pop .5s both}
+@media(max-width:600px){.rfGrid{grid-template-columns:1fr}}
 @media(max-width:760px){.top{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ekleme */

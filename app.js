@@ -12,9 +12,11 @@ const IMG = (p, w = "w342") => p ? `https://image.tmdb.org/t/p/${w}${p}` : "";
 
 // ---------- ülkeler ----------
 const regionName = (() => { try { const dn = new Intl.DisplayNames(["tr"], { type: "region" }); return k => { try { return dn.of(k) || k; } catch { return k; } }; } catch { return k => k; } })();
-const SHORT = { US: "ABD", GB: "Birleşik Krallık", KR: "Güney Kore" };
+const SHORT = { US: "ABD", GB: "Birleşik Krallık", KR: "Güney Kore", SU: "Sovyetler Birliği", XC: "Çekoslovakya", YU: "Yugoslavya", DD: "Doğu Almanya", XG: "Doğu Almanya" };
+const OLD_FLAG = { XC: "cz", YU: "rs", DD: "de", XG: "de" };
+const SU_FLAG = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><rect width="60" height="40" fill="#cc0000"/><path d="M13 4l1.2 3.6h3.8l-3.1 2.2 1.2 3.6-3.1-2.2-3.1 2.2 1.2-3.6-3.1-2.2h3.8z" fill="none" stroke="#ffd700" stroke-width=".8"/><path d="M8.5 17.5c1.6 4 6.2 5.6 10 3.6l1.4 1.4-1.3 1.3-1.2-1.1c-4.3 1.8-9.3-.3-10.9-4.6z M11.4 14.6l6.6 6.6-1 1-6.6-6.6z" fill="#ffd700"/></svg>');
 const cname = k => SHORT[k] || (k ? regionName(k) : "?");
-const flagImg = (k, cls = "") => /^[A-Z]{2}$/.test(k || "") ? `<img class="flagImg ${cls}" src="https://flagcdn.com/w80/${k.toLowerCase()}.png" alt="${esc(cname(k))} bayrağı" loading="lazy">` : "🎬";
+const flagImg = (k, cls = "") => /^[A-Z]{2}$/.test(k || "") ? `<img class="flagImg ${cls}" src="${k === "SU" ? SU_FLAG : "https://flagcdn.com/w80/" + (OLD_FLAG[k] || k).toLowerCase() + ".png"}" alt="${esc(cname(k))} bayrağı" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'flagTxt',textContent:'${k}'}))">` : "🎬";
 const flag = k => /^[A-Z]{2}$/.test(k || "") ? String.fromCodePoint(...[...k].map(ch => 127397 + ch.charCodeAt(0))) : "🎬";
 const CONT = {};
 [["Asya", "KR JP CN HK TW IN IR TH ID PH IL LB GE KZ TR SA PS SY AF PK VN MY SG KH BD NP IQ JO AE QA AM AZ MN"],
@@ -94,11 +96,12 @@ $("loginForm").addEventListener("submit", async e => {
 
 async function loadAll() {
   $("foot").textContent = "Yükleniyor…";
-  const a = await sb.from("films").select("*").order("created_at", { ascending: false });
+  const a = await sb.from("films").select(owner ? "*" : "id,tmdb_id,title,original,year,country,genres,director,runtime,plot,poster,created_at").order("created_at", { ascending: false });
   if (a.error) { $("foot").textContent = "Veriler yüklenemedi: " + a.error.message; return; }
   films = a.data || [];
   if (owner) { const b = await sb.from("watchlist").select("*").order("created_at", { ascending: true }); wl = b.data || []; }
   $("foot").textContent = owner ? "Düzenleme modundasın. Değişiklikler anında kaydedilir." : "";
+  loadRecs();
   render(); renderWl();
 }
 
@@ -263,8 +266,8 @@ function renderWall() {
       <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flagImg(k, "stampFlag")}</span>${esc(cname(k))}</div></div>
       <h3>${esc(f.title)}</h3>
       <div class="meta">${esc([f.year, (f.genres || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</div>
-      <div class="st" role="radiogroup" aria-label="Puan: ${f.rating || 0} yıldız">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-r="${n}" class="${n <= (f.rating || 0) ? "on" : ""}" aria-label="${n} yıldız">★</button>`).join("")}${f.rating ? "" : `<small class="rateHint">puanla</small>`}</div>
-      ${f.note ? `<p class="note">“${esc(f.note)}”</p>` : ""}
+      ${owner ? "" : "<!--"}<div class="st" role="radiogroup" aria-label="Puan: ${f.rating || 0} yıldız">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-r="${n}" class="${n <= (f.rating || 0) ? "on" : ""}" aria-label="${n} yıldız">★</button>`).join("")}${f.rating ? "" : `<small class="rateHint">puanla</small>`}</div>${owner ? "" : "-->"}
+      ${owner && f.note ? `<p class="note">“${esc(f.note)}”</p>` : ""}
       <div class="act"><button data-a="edit">Düzenle</button><button data-a="del">Sil</button></div></article>`;
   }).join("");
   lastNew = null;
@@ -305,7 +308,9 @@ $("flags").addEventListener("click", e => {
 function renderTop() {
   const n = films.length, cs = countries();
   countTo($("sFilm"), n); countTo($("sCountry"), cs.length); countTo($("sHours"), Math.round(mins() / 60));
-  const rs = films.filter(f => f.rating); $("sAvg").textContent = rs.length ? (rs.reduce((a, f) => a + f.rating, 0) / rs.length).toFixed(1) : "–";
+  const rs = films.filter(f => f.rating);
+  if (owner) { $("sAvg").textContent = rs.length ? (rs.reduce((a, f) => a + f.rating, 0) / rs.length).toFixed(1) : "–"; $("sAvgLbl").textContent = "ortalama puan"; }
+  else { countTo($("sAvg"), new Set(films.flatMap(f => f.genres || [])).size); $("sAvgLbl").textContent = "farklı tür"; }
   const fk = cs.map(k => k + cnt(k)).join();
   if (fk !== flagKey) {
     flagKey = fk;
@@ -321,12 +326,94 @@ function renderTop() {
   $("fltG").innerHTML = '<option value="">Tüm türler</option>' + G.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
   if (cs.includes(fc)) $("fltC").value = fc; if (G.includes(fg)) $("fltG").value = fg;
   $("pageInfo").textContent = n ? `${n} afiş, ${cs.length} ülke. Sıradaki durak neresi?` : "Damgalı afişler burada birikecek.";
-  const e = B.filter(b => b[3]()); $("badgeInfo").textContent = `${B.length} rozetten ${e.length} tanesi senin.`;
+  const BB = owner ? B : B.filter(b => !b[0].startsWith("★"));
+  const e = BB.filter(b => b[3]()); $("badgeInfo").textContent = `${BB.length} rozetten ${e.length} tanesi ${owner ? "senin" : "kazanıldı"}.`;
   const earnedNow = new Set(e.map(b => b[1]));
-  $("bgrid").innerHTML = B.map(b => `<div class="badge${earnedNow.has(b[1]) ? " on" : ""}${earnedNow.has(b[1]) && prevEarned && !prevEarned.has(b[1]) ? " pop" : ""}"><div class="ic">${esc(b[0])}</div><b>${esc(b[1])}</b><small>${esc(b[2])}</small></div>`).join("");
+  $("bgrid").innerHTML = BB.map(b => `<div class="badge${earnedNow.has(b[1]) ? " on" : ""}${earnedNow.has(b[1]) && prevEarned && !prevEarned.has(b[1]) ? " pop" : ""}"><div class="ic">${esc(b[0])}</div><b>${esc(b[1])}</b><small>${esc(b[2])}</small></div>`).join("");
   prevEarned = earnedNow;
 }
-function render() { renderTop(); renderTaste(); renderWall(); observeReveal(); }
+function render() { renderTop(); renderTaste(); renderWall(); renderRecs(); observeReveal(); }
+
+// ---------- arkadaş önerileri ----------
+let recs = [], rPick = null, rTimer = null, rSeq = 0;
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const CLIENT = lsGet("fp-client") || (() => { const c = (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ Math.random() * 16 >> c / 4).toString(16))); lsSet("fp-client", c); return c; })();
+async function loadRecs() {
+  const r = await sb.from("recommendations").select("id,name,tmdb_id,title,year,poster,country,added,created_at").order("created_at", { ascending: false });
+  recs = r.data || []; renderRecs();
+}
+function renderRecs() {
+  const seen = new Set(films.map(f => f.tmdb_id).filter(Boolean));
+  $("recInfo").textContent = recs.length ? `${recs.length} film önerildi. ${owner ? "İzlediklerini tek tıkla duvarına ekleyebilirsin." : "Sen de aşağıdan bir film öner!"}` : (owner ? "Henüz öneri yok. Linki arkadaşlarına at, önersinler 🙂" : "Henüz öneri yok. İlk öneren sen ol!");
+  $("recWall").innerHTML = recs.map(r => {
+    const w = seen.has(r.tmdb_id);
+    return `<article class="recCard${w ? " seen" : ""}" data-id="${esc(r.id)}" data-t="${esc(r.tmdb_id)}">
+      <div class="post">${r.poster ? `<img src="${IMG(r.poster)}" alt="${esc(r.title)} afişi" loading="lazy">` : `<div class="fake"><b>${esc(r.title)}</b></div>`}${w ? `<span class="seenTag">✓ İzledi</span>` : ""}</div>
+      <div class="recBy">💬 <b>${esc(r.name)}</b> öneriyor</div>
+      <h3>${esc(r.title)}</h3>
+      <div class="meta">${r.country ? flagImg(r.country, "chipFlag") + " " + esc(cname(r.country)) + " · " : ""}${esc(r.year || "")}</div>
+      ${owner ? `<div class="act">${w ? "" : `<button type="button" class="gold" data-ra="add">İzledim, duvara ekle</button>`}<button type="button" data-ra="del">Kaldır</button></div>` : ""}
+    </article>`;
+  }).join("");
+  const done = lsGet("fp-recommended");
+  $("recForm").hidden = owner || !!done;
+  $("recDone").hidden = owner || !done;
+  if (done) $("recDone").innerHTML = `🎉 Önerin alındı: <b>${esc(done)}</b>. Teşekkürler! Herkes bir film önerebiliyor.`;
+}
+$("recWall").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-ra]"); if (!b || !owner) return;
+  const card = b.closest(".recCard");
+  if (b.dataset.ra === "del") {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Emin misin?"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Kaldır"; } }, 3000); return; }
+    const { error } = await sb.from("recommendations").delete().eq("id", card.dataset.id);
+    if (!error) { recs = recs.filter(r => r.id !== card.dataset.id); renderRecs(); }
+  }
+  if (b.dataset.ra === "add") {
+    b.disabled = true; b.textContent = "Açılıyor…";
+    try { editId = null; openPick(await details(+card.dataset.t)); } catch { b.disabled = false; b.textContent = "İzledim, duvara ekle"; }
+  }
+});
+const rCheck = () => { $("rSend").disabled = !(rPick && $("rName").value.trim().length >= 2); };
+$("rName").addEventListener("input", rCheck);
+$("rSearch").addEventListener("input", () => {
+  clearTimeout(rTimer); const q = $("rSearch").value.trim();
+  if (q.length < 2) { $("rResults").innerHTML = ""; return; }
+  rTimer = setTimeout(async () => {
+    const seq = ++rSeq;
+    try {
+      const r = await tmdb("/search/movie", { query: q, include_adult: "false" });
+      if (seq !== rSeq) return;
+      $("rResults").innerHTML = (r.results || []).slice(0, 6).map(m => `<button type="button" class="res" data-id="${m.id}"><div class="pp">${m.poster_path ? `<img src="${IMG(m.poster_path, "w185")}" alt="" loading="lazy">` : `<div class="noimg">Afiş yok</div>`}</div><b>${esc(m.title)}</b><small>${esc((m.release_date || "").slice(0, 4))}</small></button>`).join("") || `<p class="mut">Bulunamadı.</p>`;
+    } catch { $("rResults").innerHTML = `<p class="mut">Arama şu an çalışmıyor.</p>`; }
+  }, 400);
+});
+$("rResults").addEventListener("click", async e => {
+  const b = e.target.closest(".res"); if (!b) return;
+  try {
+    const m = await details(+b.dataset.id);
+    rPick = { tmdb_id: m.tmdb_id, title: m.title, year: m.year, poster: m.poster, country: m.country || null };
+    $("rResults").innerHTML = "";
+    $("rPicked").hidden = false;
+    $("rPicked").innerHTML = `${m.poster ? `<img src="${IMG(m.poster, "w185")}" alt="">` : ""}<div><b>${esc(m.title)}</b><span class="mut">${esc([m.year, m.country ? cname(m.country) : ""].filter(Boolean).join(" · "))}</span><button type="button" class="ghost small" id="rChange">Değiştir</button></div>`;
+    $("rChange").onclick = () => { rPick = null; $("rPicked").hidden = true; $("rSearch").focus(); rCheck(); };
+    rCheck();
+  } catch { $("rMsg").textContent = "Film bilgisi alınamadı, tekrar dene."; }
+});
+$("rSend").addEventListener("click", async () => {
+  const name = $("rName").value.trim();
+  if (!rPick || name.length < 2) return;
+  $("rSend").disabled = true; $("rMsg").textContent = "Gönderiliyor…";
+  const { error } = await sb.from("recommendations").insert({ client_id: CLIENT, name, tmdb_id: rPick.tmdb_id, title: rPick.title, year: rPick.year || null, poster: rPick.poster || null, country: /^[A-Z]{2}$/.test(rPick.country || "") ? rPick.country : null });
+  if (error) {
+    const t = (error.message || "") + (error.details || "");
+    $("rMsg").textContent = /client_id/.test(t) ? "Bu cihazdan zaten bir film önerilmiş 🙂" : /name_uq|recommendations_name/.test(t) ? "Bu isimle zaten bir öneri var, başka bir isim yaz." : /cok_fazla|oneri_limiti/.test(t) ? "Şu an çok fazla öneri geldi, biraz sonra tekrar dene." : "Gönderilemedi, tekrar dene.";
+    if (/client_id/.test(t)) { lsSet("fp-recommended", rPick.title); renderRecs(); }
+    $("rSend").disabled = false; return;
+  }
+  lsSet("fp-recommended", rPick.title);
+  $("rMsg").textContent = ""; await loadRecs();
+});
 
 // ---------- film zevki (ilk 50 film) ----------
 const TASTE = [
