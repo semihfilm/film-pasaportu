@@ -144,7 +144,20 @@
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js"></script>
-<script src="app.js"></script>
+<script>
+// config.js ve app.js her açılışta taze yüklensin (eski önbellek "Ayarlar eksik" göstermesin)
+(function () {
+  var v = Date.now();
+  ["config.js", "app.js"].reduce(function (p, s) {
+    return p.then(function () {
+      return new Promise(function (ok, fail) {
+        var e = document.createElement("script");
+        e.src = s + "?v=" + v; e.onload = ok; e.onerror = fail;
+        document.body.appendChild(e);
+      });
+    });
+  }, Promise.resolve());
+})();
+</script>
 </body>
 </html>
