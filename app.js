@@ -82,7 +82,7 @@ $("logout").addEventListener("click", async () => { await sb.auth.signOut(); fil
 async function loadAll() {
   $("foot").textContent = "Yükleniyor…";
   const [a, b] = await Promise.all([
-    sb.from("films").select("*").order("watched", { ascending: false }),
+    sb.from("films").select("*").order("created_at", { ascending: false }),
     sb.from("watchlist").select("*").order("created_at", { ascending: true })
   ]);
   if (a.error || b.error) { $("foot").textContent = "Veriler yüklenemedi: " + (a.error || b.error).message; return; }
@@ -126,7 +126,6 @@ $("stars").addEventListener("click", e => { const b = e.target.closest("button")
 function openPick(m, existing) {
   draft = m;
   rating = existing?.rating || 0; drawStars();
-  $("fDate").value = existing?.watched || today();
   $("fWith").value = existing?.with_whom || "";
   $("fNote").value = existing?.note || "";
   $("pPost").innerHTML = m.poster ? `<img src="${IMG(m.poster, "w500")}" alt="${esc(m.title)} afişi">` : "";
@@ -148,7 +147,7 @@ $("save").addEventListener("click", async () => {
     tmdb_id: draft.tmdb_id || null, title: draft.title, original: draft.original || null, year: draft.year || null,
     country: draft.country || null, genres: draft.genres || [], director: draft.director || null, runtime: draft.runtime || null,
     plot: draft.plot || null, poster: draft.poster || null,
-    rating, watched: $("fDate").value || today(), with_whom: $("fWith").value.trim() || null, note: $("fNote").value.trim() || null
+    rating, watched: (editId && films.find(x => x.id === editId)?.watched) || null, with_whom: $("fWith").value.trim() || null, note: $("fNote").value.trim() || null
   };
   const before = B.filter(b => b[3]()).length;
   $("save").disabled = true;
@@ -190,7 +189,7 @@ function renderWall() {
   const q = $("q").value.trim().toLocaleLowerCase("tr"), fc = $("fltC").value, fg = $("fltG").value, s = $("sort").value;
   let L = films.filter(f => (!fc || f.country === fc) && (!fg || (f.genres || []).includes(fg)) && (!q || [f.title, f.original, f.director, f.note].join(" ").toLocaleLowerCase("tr").includes(q)));
   const by = {
-    date: (a, b) => (b.watched || "").localeCompare(a.watched || "") || (b.created_at || "").localeCompare(a.created_at || ""),
+    date: (a, b) => (b.created_at || "").localeCompare(a.created_at || ""),
     rate: (a, b) => (b.rating || 0) - (a.rating || 0),
     country: (a, b) => cname(a.country).localeCompare(cname(b.country), "tr"),
     year: (a, b) => (a.year || 9999) - (b.year || 9999)
@@ -203,7 +202,7 @@ function renderWall() {
     const poster = f.poster ? `<img src="${IMG(f.poster)}" alt="${esc(f.title)} afişi" loading="lazy">` : `<div class="fake"><b>${esc(f.title)}</b><small>${esc(f.year || "")}</small></div>`;
     return `<article class="film${f.id === lastNew ? " new" : ""}" data-id="${esc(f.id)}">
       <div class="postWrap"><div class="post" style="--pc:${PC[h % PC.length]}">${poster}</div>
-      <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flag(k)}</span>${esc(cname(k))}<br>${esc(fmtD(f.watched))}</div></div>
+      <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flag(k)}</span>${esc(cname(k))}</div></div>
       <h3>${esc(f.title)}</h3>
       <div class="meta">${esc([f.year, (f.genres || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</div>
       <div class="st" aria-label="${f.rating || 0} yıldız">${"★".repeat(f.rating || 0)}<span>${"★".repeat(5 - (f.rating || 0))}</span></div>
@@ -230,7 +229,6 @@ const B = [
   ["FR", "Yeni Dalga", "3 Fransız filmi", () => cnt("FR") >= 3],
   ["4K", "Kıta Gezgini", "4 farklı kıtadan film", () => conts().length >= 4],
   ["80", "Eski Toprak", "1980 öncesi bir film", () => films.some(f => f.year && f.year < 1980)],
-  ["7G", "Maraton", "7 gün içinde 3 film", inWeek],
   ["KO", "Gece Uykusuz", "3 korku filmi", () => films.filter(f => gHas(f, /korku/i)).length >= 3],
   ["GZ", "Dedektif", "3 gizem veya suç filmi", () => films.filter(f => gHas(f, /gizem|suç/i)).length >= 3],
   ["AN", "Çizgi Ruhlu", "2 animasyon", () => films.filter(f => gHas(f, /animasyon/i)).length >= 2],
