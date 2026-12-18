@@ -1,3 +1,4 @@
+[hidden]{display:none!important}
 :root{color-scheme:light dark;--bg:light-dark(#fbf8f2,#17120f);--ink:light-dark(#1d1512,#f3ece3);--mut:light-dark(#6d625b,#b3a79c);--cover:#6b1020;--cover2:#4d0b17;--gold:#e3b04b;--acc:light-dark(#1f47c8,#7d9bff);--card:light-dark(#fff,#221a16);--line:light-dark(#e6ddd0,#3a2f29)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
