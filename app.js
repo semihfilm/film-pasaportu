@@ -1,0 +1,332 @@
+// Film Pasaportu — uygulama kodu
+(() => {
+"use strict";
+
+const CFG = window.FP_CONFIG || {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const hash = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); };
+const fmtD = d => { if (!d) return ""; const [y, m, dd] = d.split("-"); return `${dd}.${m}.${y}`; };
+const IMG = (p, w = "w342") => p ? `https://image.tmdb.org/t/p/${w}${p}` : "";
+
+// ---------- ülkeler ----------
+const regionName = (() => { try { const dn = new Intl.DisplayNames(["tr"], { type: "region" }); return k => { try { return dn.of(k) || k; } catch { return k; } }; } catch { return k => k; } })();
+const SHORT = { US: "ABD", GB: "Birleşik Krallık", KR: "Güney Kore" };
+const cname = k => SHORT[k] || (k ? regionName(k) : "?");
+const flag = k => /^[A-Z]{2}$/.test(k || "") ? String.fromCodePoint(...[...k].map(ch => 127397 + ch.charCodeAt(0))) : "🎬";
+const CONT = {};
+[["Asya", "KR JP CN HK TW IN IR TH ID PH IL LB GE KZ TR SA PS SY AF PK VN MY SG KH BD NP IQ JO AE QA AM AZ MN"],
+ ["Avrupa", "GB FR DE IT ES PT IE NL BE LU DK SE NO FI IS PL CZ SK HU RO BG GR RU UA RS HR SI BA MK AL AT CH EE LV LT BY MD CY MT"],
+ ["Amerika", "US CA MX BR AR CL CO CU PE VE UY BO EC PY GT CR PA DO PR JM"],
+ ["Afrika", "EG MA TN DZ NG ZA SN KE ET GH CI CM ML BF TD SD LY"],
+ ["Okyanusya", "AU NZ FJ PG"]].forEach(([c, s]) => s.split(" ").forEach(k => CONT[k] = c));
+const FILM_COUNTRIES = "KR JP FR IT ES DE IR IN MX BR AR DK SE NO PL RO GR CN HK TW TH GB IE BE NL CZ HU RU GE EG MA ZA NZ AU CL CO IS FI AT IL LB SN NG CA TR".split(" ");
+
+const INK = ["#1f47c8", "#b3123b", "#0b7a55", "#7a2fb8", "#c25a00", "#0a6f8f", "#a1143f", "#2e5c1a"];
+const PC = ["#3b1d4a", "#12324a", "#4a1820", "#1d3b2a", "#47331a", "#2a2a46", "#40122f", "#163d3f"];
+
+// ---------- ayar kontrolü ----------
+const configured = CFG.TMDB_KEY && !/BURAYA/.test(CFG.TMDB_KEY + CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY);
+if (!configured || !window.supabase) { $("setup").hidden = false; if (!window.supabase) $("setup").querySelector("p").textContent = "Supabase kütüphanesi yüklenemedi. İnternet bağlantını kontrol et."; return; }
+
+const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+
+// ---------- TMDB ----------
+async function tmdb(path, params = {}) {
+  const u = new URL("https://api.themoviedb.org/3" + path);
+  u.searchParams.set("api_key", CFG.TMDB_KEY);
+  u.searchParams.set("language", "tr-TR");
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u);
+  if (!r.ok) throw new Error("TMDB " + r.status);
+  return r.json();
+}
+async function details(id) {
+  const d = await tmdb("/movie/" + id, { append_to_response: "credits" });
+  let plot = d.overview;
+  if (!plot) { try { plot = (await tmdb("/movie/" + id, { language: "en-US" })).overview; } catch {} }
+  const country = (d.origin_country && d.origin_country[0]) || (d.production_countries && d.production_countries[0]?.iso_3166_1) || "";
+  return {
+    tmdb_id: d.id,
+    title: d.title || d.original_title,
+    original: d.original_title,
+    year: d.release_date ? +d.release_date.slice(0, 4) : null,
+    country,
+    genres: (d.genres || []).map(g => g.name),
+    director: (d.credits?.crew || []).filter(c => c.job === "Director").map(c => c.name).slice(0, 2).join(", "),
+    runtime: d.runtime || null,
+    plot: plot || "",
+    poster: d.poster_path || null
+  };
+}
+
+// ---------- durum ----------
+let films = [], wl = [], rating = 0, draft = null, editId = null, lastNew = null;
+
+// ---------- giriş ----------
+async function boot() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) { $("login").hidden = true; await loadAll(); }
+  else $("login").hidden = false;
+}
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("lErr").textContent = "Kontrol ediliyor…";
+  const { error } = await sb.auth.signInWithPassword({ email: $("lEmail").value.trim(), password: $("lPass").value });
+  if (error) { $("lErr").textContent = "Giriş olmadı: e-posta veya şifre yanlış."; return; }
+  $("lPass").value = ""; $("lErr").textContent = ""; $("login").hidden = true; await loadAll();
+});
+$("logout").addEventListener("click", async () => { await sb.auth.signOut(); films = []; wl = []; render(); renderWl(); $("login").hidden = false; });
+
+async function loadAll() {
+  $("foot").textContent = "Yükleniyor…";
+  const [a, b] = await Promise.all([
+    sb.from("films").select("*").order("watched", { ascending: false }),
+    sb.from("watchlist").select("*").order("created_at", { ascending: true })
+  ]);
+  if (a.error || b.error) { $("foot").textContent = "Veriler yüklenemedi: " + (a.error || b.error).message; return; }
+  films = a.data; wl = b.data;
+  $("foot").textContent = "Damgalar Supabase veritabanında. Her cihazdan aynı duvar.";
+  $("logout").hidden = false;
+  render(); renderWl();
+}
+
+// ---------- arama ----------
+let searchTimer = null;
+$("sForm").addEventListener("submit", e => { e.preventDefault(); doSearch(); });
+$("sInput").addEventListener("input", () => { clearTimeout(searchTimer); if ($("sInput").value.trim().length >= 3) searchTimer = setTimeout(doSearch, 450); });
+let searchSeq = 0;
+async function doSearch() {
+  const q = $("sInput").value.trim(); if (!q) return;
+  const seq = ++searchSeq;
+  $("pickBox").hidden = true; $("status").textContent = "Aranıyor…";
+  try {
+    const r = await tmdb("/search/movie", { query: q, include_adult: "false" });
+    if (seq !== searchSeq) return;
+    const L = (r.results || []).slice(0, 12);
+    if (!L.length) { $("status").textContent = "Bulamadım. Farklı yazmayı dene (orijinal adıyla da olur)."; $("results").innerHTML = ""; return; }
+    $("status").textContent = "Hangisi? Afişe tıkla.";
+    $("results").innerHTML = L.map(m => `<button type="button" class="res" data-id="${m.id}">
+      <div class="pp">${m.poster_path ? `<img src="${IMG(m.poster_path, "w185")}" alt="" loading="lazy">` : `<div class="noimg">Afiş yok</div>`}</div>
+      <b>${esc(m.title)}</b><small>${esc((m.release_date || "").slice(0, 4))}${m.original_title && m.original_title !== m.title ? " · " + esc(m.original_title) : ""}</small></button>`).join("");
+  } catch (err) { $("status").textContent = "TMDB'ye ulaşılamadı. API anahtarını kontrol et."; }
+}
+$("results").addEventListener("click", async e => {
+  const b = e.target.closest(".res"); if (!b) return;
+  $("status").textContent = "Bilgiler geliyor…";
+  try { const m = await details(+b.dataset.id); editId = null; openPick(m); }
+  catch { $("status").textContent = "Film bilgileri alınamadı, tekrar dene."; }
+});
+
+// ---------- seçim / düzenleme paneli ----------
+function drawStars() { $("stars").innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" role="radio" aria-checked="${n === rating}" aria-label="${n} yıldız" data-n="${n}" class="${n <= rating ? "on" : ""}">★</button>`).join(""); }
+$("stars").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const n = +b.dataset.n; rating = rating === n ? 0 : n; drawStars(); });
+
+function openPick(m, existing) {
+  draft = m;
+  rating = existing?.rating || 0; drawStars();
+  $("fDate").value = existing?.watched || today();
+  $("fWith").value = existing?.with_whom || "";
+  $("fNote").value = existing?.note || "";
+  $("pPost").innerHTML = m.poster ? `<img src="${IMG(m.poster, "w500")}" alt="${esc(m.title)} afişi">` : "";
+  $("pTitle").textContent = m.title;
+  $("pSub").textContent = [m.original && m.original !== m.title ? m.original : "", m.year, m.director ? "Yön: " + m.director : "", m.runtime ? m.runtime + " dk" : ""].filter(Boolean).join(" · ");
+  $("pChips").innerHTML = (m.country ? `<span class="chip">${flag(m.country)} ${esc(cname(m.country))}</span>` : "") + (m.genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join("");
+  $("pPlot").textContent = m.plot || "";
+  $("save").textContent = existing ? "Kaydet" : "Damgayı bas";
+  $("results").innerHTML = ""; $("status").textContent = existing ? "Düzenliyorsun:" : "";
+  $("pickBox").hidden = false;
+  $("ekle").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function closePick() { draft = null; editId = null; $("pickBox").hidden = true; $("sInput").value = ""; }
+$("cancel").addEventListener("click", () => { closePick(); $("status").textContent = ""; });
+
+$("save").addEventListener("click", async () => {
+  if (!draft) return;
+  const row = {
+    tmdb_id: draft.tmdb_id || null, title: draft.title, original: draft.original || null, year: draft.year || null,
+    country: draft.country || null, genres: draft.genres || [], director: draft.director || null, runtime: draft.runtime || null,
+    plot: draft.plot || null, poster: draft.poster || null,
+    rating, watched: $("fDate").value || today(), with_whom: $("fWith").value.trim() || null, note: $("fNote").value.trim() || null
+  };
+  const before = B.filter(b => b[3]()).length;
+  $("save").disabled = true;
+  try {
+    let res;
+    if (editId) res = await sb.from("films").update(row).eq("id", editId).select().single();
+    else res = await sb.from("films").insert(row).select().single();
+    if (res.error) throw res.error;
+    const f = res.data;
+    const i = films.findIndex(x => x.id === f.id);
+    if (i >= 0) films[i] = f; else { films.push(f); lastNew = f.id; }
+    // izlenecekler listesindeyse düşür
+    const w = wl.find(x => (x.tmdb_id && x.tmdb_id === f.tmdb_id) || x.title.toLocaleLowerCase("tr") === f.title.toLocaleLowerCase("tr"));
+    if (w && !editId) delWl(w.id);
+    const wasEdit = !!editId;
+    closePick(); render();
+    const e = B.filter(b => b[3]());
+    $("status").textContent = e.length > before ? `${flag(f.country)} Damga basıldı, yeni rozet: ${e[e.length - 1][1]} 🏅` : wasEdit ? "Güncellendi ✓" : `${flag(f.country)} ${cname(f.country)} damgası basıldı!`;
+    $("pasaport").scrollIntoView({ behavior: "smooth" });
+  } catch (err) { $("status").textContent = "Kaydedilemedi: " + (err.message || "bilinmeyen hata"); }
+  finally { $("save").disabled = false; }
+});
+
+// ---------- duvar ----------
+$("wall").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const id = b.closest(".film").dataset.id; const f = films.find(x => x.id === id); if (!f) return;
+  if (b.dataset.a === "del") {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Emin misin?"; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = "Sil"; } }, 3000); return; }
+    const { error } = await sb.from("films").delete().eq("id", id);
+    if (error) { alert("Silinemedi: " + error.message); return; }
+    films = films.filter(x => x.id !== id); render();
+  }
+  if (b.dataset.a === "edit") { editId = id; openPick(f, f); }
+});
+["q", "fltC", "fltG", "sort"].forEach(i => $(i).addEventListener("input", renderWall));
+
+function renderWall() {
+  const q = $("q").value.trim().toLocaleLowerCase("tr"), fc = $("fltC").value, fg = $("fltG").value, s = $("sort").value;
+  let L = films.filter(f => (!fc || f.country === fc) && (!fg || (f.genres || []).includes(fg)) && (!q || [f.title, f.original, f.director, f.note].join(" ").toLocaleLowerCase("tr").includes(q)));
+  const by = {
+    date: (a, b) => (b.watched || "").localeCompare(a.watched || "") || (b.created_at || "").localeCompare(a.created_at || ""),
+    rate: (a, b) => (b.rating || 0) - (a.rating || 0),
+    country: (a, b) => cname(a.country).localeCompare(cname(b.country), "tr"),
+    year: (a, b) => (a.year || 9999) - (b.year || 9999)
+  };
+  L.sort(by[s]);
+  if (!films.length) { $("wall").innerHTML = `<div class="empty"><b>Duvarın bomboş</b>Yukarıya ilk filminin adını yaz, ilk afiş asılsın.</div>`; return; }
+  if (!L.length) { $("wall").innerHTML = `<div class="empty">Bu aramaya uyan film yok.</div>`; return; }
+  $("wall").innerHTML = L.map(f => {
+    const h = hash(f.id), k = f.country, rot = -4 - (h % 10), r = [10, 30, 3, 18][h % 4];
+    const poster = f.poster ? `<img src="${IMG(f.poster)}" alt="${esc(f.title)} afişi" loading="lazy">` : `<div class="fake"><b>${esc(f.title)}</b><small>${esc(f.year || "")}</small></div>`;
+    return `<article class="film${f.id === lastNew ? " new" : ""}" data-id="${esc(f.id)}">
+      <div class="postWrap"><div class="post" style="--pc:${PC[h % PC.length]}">${poster}</div>
+      <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flag(k)}</span>${esc(cname(k))}<br>${esc(fmtD(f.watched))}</div></div>
+      <h3>${esc(f.title)}</h3>
+      <div class="meta">${esc([f.year, (f.genres || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</div>
+      <div class="st" aria-label="${f.rating || 0} yıldız">${"★".repeat(f.rating || 0)}<span>${"★".repeat(5 - (f.rating || 0))}</span></div>
+      ${f.note ? `<p class="note">“${esc(f.note)}”</p>` : ""}
+      <div class="act"><button data-a="edit">Düzenle</button><button data-a="del">Sil</button></div></article>`;
+  }).join("");
+  lastNew = null;
+}
+
+// ---------- unvan & rozetler ----------
+const LV = [[0, "Yolcu Adayı"], [1, "Turist"], [5, "Sırt Çantalı Sinefil"], [10, "Altyazı Avcısı"], [20, "Dünya Gezgini"], [35, "Festival Müdavimi"], [50, "Cannes Jürisi"], [100, "Sinema Büyükelçisi"]];
+const countries = () => [...new Set(films.map(f => f.country).filter(Boolean))];
+const conts = () => [...new Set(films.map(f => CONT[f.country]).filter(Boolean))];
+const cnt = k => films.filter(f => f.country === k).length;
+const gHas = (f, re) => (f.genres || []).some(g => re.test(g));
+const mins = () => films.reduce((a, f) => a + (f.runtime || 0), 0);
+const inWeek = () => { const ds = films.map(f => new Date(f.watched + "T12:00").getTime()).filter(Boolean).sort((a, b) => a - b); for (let i = 0; i + 2 < ds.length; i++) if (ds[i + 2] - ds[i] <= 6 * 864e5) return true; return false; };
+const B = [
+  ["1", "İlk Damga", "İlk filmini ekle", () => films.length >= 1],
+  ["5", "Pasaport Isınıyor", "5 ülkeden film", () => countries().length >= 5],
+  ["10", "Diplomat", "10 ülkeden film", () => countries().length >= 10],
+  ["KR", "Kore Dalgası", "3 Güney Kore filmi", () => cnt("KR") >= 3],
+  ["JP", "Samuray Yolu", "3 Japon filmi", () => cnt("JP") >= 3],
+  ["FR", "Yeni Dalga", "3 Fransız filmi", () => cnt("FR") >= 3],
+  ["4K", "Kıta Gezgini", "4 farklı kıtadan film", () => conts().length >= 4],
+  ["80", "Eski Toprak", "1980 öncesi bir film", () => films.some(f => f.year && f.year < 1980)],
+  ["7G", "Maraton", "7 gün içinde 3 film", inWeek],
+  ["KO", "Gece Uykusuz", "3 korku filmi", () => films.filter(f => gHas(f, /korku/i)).length >= 3],
+  ["GZ", "Dedektif", "3 gizem veya suç filmi", () => films.filter(f => gHas(f, /gizem|suç/i)).length >= 3],
+  ["AN", "Çizgi Ruhlu", "2 animasyon", () => films.filter(f => gHas(f, /animasyon/i)).length >= 2],
+  ["50s", "Popcorn Kralı", "Toplam 50 saat film", () => mins() >= 3000],
+  ["★5", "Başyapıt Avcısı", "3 filme 5 yıldız ver", () => films.filter(f => f.rating === 5).length >= 3],
+  ["★1", "Acımasız Eleştirmen", "Bir filme 1 yıldız ver", () => films.some(f => f.rating === 1)],
+  ["25", "Çeyrek Asır", "25 film izle", () => films.length >= 25]
+];
+function renderTop() {
+  const n = films.length, cs = countries();
+  $("sFilm").textContent = n; $("sCountry").textContent = cs.length; $("sHours").textContent = Math.round(mins() / 60);
+  const rs = films.filter(f => f.rating); $("sAvg").textContent = rs.length ? (rs.reduce((a, f) => a + f.rating, 0) / rs.length).toFixed(1) : "–";
+  $("flags").textContent = cs.map(flag).join(" ");
+  let i = 0; while (i + 1 < LV.length && n >= LV[i + 1][0]) i++;
+  $("lvlName").textContent = LV[i][1];
+  if (i + 1 < LV.length) { const a = LV[i][0], b = LV[i + 1][0]; $("lvlBar").style.width = ((n - a) / (b - a) * 100) + "%"; $("lvlNext").textContent = `“${LV[i + 1][1]}” unvanına ${b - n} film kaldı`; }
+  else { $("lvlBar").style.width = "100%"; $("lvlNext").textContent = "Zirvedesin. Sinema seninle gurur duyuyor."; }
+  const fc = $("fltC").value, fg = $("fltG").value;
+  $("fltC").innerHTML = '<option value="">Tüm ülkeler</option>' + cs.slice().sort((a, b) => cname(a).localeCompare(cname(b), "tr")).map(k => `<option value="${esc(k)}">${flag(k)} ${esc(cname(k))} (${cnt(k)})</option>`).join("");
+  const G = [...new Set(films.flatMap(f => f.genres || []))].sort((a, b) => a.localeCompare(b, "tr"));
+  $("fltG").innerHTML = '<option value="">Tüm türler</option>' + G.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+  if (cs.includes(fc)) $("fltC").value = fc; if (G.includes(fg)) $("fltG").value = fg;
+  $("pageInfo").textContent = n ? `${n} afiş, ${cs.length} ülke. Sıradaki durak neresi?` : "Damgalı afişler burada birikecek.";
+  const e = B.filter(b => b[3]()); $("badgeInfo").textContent = `${B.length} rozetten ${e.length} tanesi senin.`;
+  $("bgrid").innerHTML = B.map(b => `<div class="badge${b[3]() ? " on" : ""}"><div class="ic">${esc(b[0])}</div><b>${esc(b[1])}</b><small>${esc(b[2])}</small></div>`).join("");
+}
+function render() { renderTop(); renderWall(); }
+
+// ---------- izlenecekler ----------
+function renderWl() {
+  $("wl").innerHTML = wl.length ? wl.map(w => `<li data-id="${esc(w.id)}">${w.poster ? `<img src="${IMG(w.poster, "w92")}" alt="">` : `<div class="ph"></div>`}<span>${esc(w.title)}${w.year ? ` <small style="opacity:.7">${esc(w.year)}</small>` : ""}</span><button type="button" data-a="x">Kaldır</button></li>`).join("")
+    : `<li style="justify-content:center;color:#e8cfae;padding:12px">Liste boş. Öneri makinesinden ekleyebilirsin.</li>`;
+}
+async function addWl(m) {
+  if (wl.some(w => w.tmdb_id && w.tmdb_id === m.tmdb_id)) return true;
+  const { data, error } = await sb.from("watchlist").insert({ tmdb_id: m.tmdb_id || null, title: m.title, year: m.year || null, poster: m.poster || null }).select().single();
+  if (error) return false;
+  wl.push(data); renderWl(); return true;
+}
+async function delWl(id) { const { error } = await sb.from("watchlist").delete().eq("id", id); if (!error) { wl = wl.filter(w => w.id !== id); renderWl(); } }
+$("wl").addEventListener("click", e => { const b = e.target.closest("button[data-a]"); if (b) delWl(b.closest("li").dataset.id); });
+
+let picked = null;
+$("spin").addEventListener("click", () => {
+  if (!wl.length) { $("reelTxt").textContent = "Önce listeye birkaç film ekle"; return; }
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches; let k = 0; const steps = reduce ? 1 : 18; $("watchIt").hidden = true;
+  const tick = () => { picked = wl[Math.floor(Math.random() * wl.length)]; $("reelTxt").textContent = picked.title; if (++k < steps) setTimeout(tick, 40 + k * k * 1.6); else { $("reelTxt").textContent = "🍿 " + picked.title; $("watchIt").hidden = false; } };
+  tick();
+});
+$("watchIt").addEventListener("click", async () => {
+  if (!picked) return;
+  if (picked.tmdb_id) { try { editId = null; openPick(await details(picked.tmdb_id)); return; } catch {} }
+  $("sInput").value = picked.title; $("ekle").scrollIntoView({ behavior: "smooth" }); doSearch();
+});
+
+// ---------- öneri makinesi (TMDB) ----------
+const seenIds = () => new Set([...films, ...wl].map(f => f.tmdb_id).filter(Boolean));
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+$("recGo").addEventListener("click", async () => {
+  const mode = $("recMode").value, out = $("recs"); out.innerHTML = `<p style="margin:0">Makine çalışıyor…</p>`; $("recGo").disabled = true;
+  try {
+    let list = [], lead = "";
+    if (mode === "new") {
+      const have = new Set(countries());
+      const pool = FILM_COUNTRIES.filter(k => !have.has(k));
+      const k = pool.length ? pool[Math.floor(Math.random() * pool.length)] : FILM_COUNTRIES[Math.floor(Math.random() * FILM_COUNTRIES.length)];
+      const r = await tmdb("/discover/movie", { with_origin_country: k, sort_by: "vote_average.desc", "vote_count.gte": "300", page: String(1 + Math.floor(Math.random() * 2)) });
+      list = r.results || []; lead = `${flag(k)} Sıradaki durak: ${cname(k)}`;
+    } else if (mode === "like") {
+      const fav = films.filter(f => f.tmdb_id && (f.rating || 0) >= 4);
+      const base = fav.length ? fav[Math.floor(Math.random() * fav.length)] : films.find(f => f.tmdb_id);
+      if (!base) { out.innerHTML = `<p style="margin:0">Önce birkaç film ekleyip puan ver, ona göre önereyim.</p>`; return; }
+      const r = await tmdb(`/movie/${base.tmdb_id}/recommendations`);
+      list = r.results || []; lead = `“${base.title}” sevdiysen:`;
+    } else {
+      const r = await tmdb("/discover/movie", { without_original_language: "en|tr", sort_by: "vote_average.desc", "vote_count.gte": "800", page: String(1 + Math.floor(Math.random() * 15)) });
+      list = r.results || []; lead = "Bunlar seni şaşırtabilir:";
+    }
+    const seen = seenIds();
+    list = shuffle(list.filter(m => !seen.has(m.id))).slice(0, 3);
+    if (!list.length) { out.innerHTML = `<p style="margin:0">Bu sefer bir şey çıkmadı, bir daha bas.</p>`; return; }
+    out.innerHTML = `<p style="margin:0;font-weight:700">${esc(lead)}</p>` + list.map((m, i) => `<div class="rec">
+      ${m.poster_path ? `<img src="${IMG(m.poster_path, "w185")}" alt="">` : `<div class="ph"></div>`}
+      <div><b>${esc(m.title)}</b><small style="opacity:.8">${esc((m.release_date || "").slice(0, 4))} · TMDB ${esc((m.vote_average || 0).toFixed(1))}</small>
+      <p>${esc(m.overview || "")}</p>
+      <button type="button" class="gold" data-i="${i}">İzleneceklere ekle</button></div></div>`).join("");
+    out.querySelectorAll("button[data-i]").forEach(b => b.addEventListener("click", async () => {
+      const m = list[+b.dataset.i]; b.disabled = true;
+      const ok = await addWl({ tmdb_id: m.id, title: m.title, year: m.release_date ? +m.release_date.slice(0, 4) : null, poster: m.poster_path });
+      b.textContent = ok ? "Eklendi ✓" : "Eklenemedi";
+    }));
+  } catch { out.innerHTML = `<p style="margin:0">TMDB'ye ulaşılamadı, birazdan tekrar dene.</p>`; }
+  finally { $("recGo").disabled = false; }
+});
+
+// ---------- başlat ----------
+drawStars(); render(); renderWl();
+boot();
+})();
