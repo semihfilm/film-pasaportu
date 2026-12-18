@@ -96,8 +96,21 @@ label{display:block;font-size:13px;font-weight:600;color:var(--mut);margin-botto
 .stamp span{display:block;font-size:20px;letter-spacing:0}
 .film h3{font-size:16px;line-height:1.2;margin:10px 0 2px;overflow-wrap:anywhere}
 .film .meta{font-size:13px;color:var(--mut)}
-.film .st{color:#e0a21b;letter-spacing:1px;font-size:15px}
-.film .st span{color:var(--line)}
+.film .st{display:flex;align-items:center;gap:0;margin-top:2px}
+.film .st button{background:none;border:0;padding:0 2px;min-height:30px;min-width:24px;font-size:19px;line-height:1;color:var(--line);transition:transform .15s,color .15s}
+.film .st button.on{color:#e0a21b}
+.film .st button:hover{transform:scale(1.25)}
+.film .st:hover button{color:#e0a21b}
+.film .st button:hover~button{color:var(--line)}
+.rateHint{font-size:12px;color:var(--mut);margin-inline-start:6px}
+.bulkToggle{margin-top:10px}
+#bulkBox{margin-top:12px;animation:rise .4s both}
+#bulkBox textarea{min-height:140px;font-size:15px}
+.bulkLog{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:4px;max-height:260px;overflow:auto;font-size:14px}
+.bulkLog li{padding:6px 10px;border-radius:8px;background:light-dark(#f3ece4,#2a201b);animation:slideIn .3s both}
+.bulkLog li.good{background:light-dark(#e3f3e8,#13301f)}
+.bulkLog li.bad{background:light-dark(#fbe3e3,#3a1518)}
+.bulkLog li.skip{opacity:.7}
 .film .note{font-size:14px;font-style:italic;margin:4px 0 0}
 .film .act{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
 .film .act button{min-height:32px;padding:0 9px;font-size:12px;background:transparent;color:var(--mut);border:1px solid var(--line)}

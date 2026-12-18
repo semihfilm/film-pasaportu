@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='30' fill='%236b1020'/><path d='M26 22l16 10-16 10z' fill='%23e3b04b'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -64,6 +64,13 @@
    <input id="sInput" placeholder="ör. Oldboy, Amélie, Parasite…" autocomplete="off" aria-label="Film adı">
    <button class="go" id="sBtn" type="submit">Bul</button>
   </form>
+  <div class="bulkToggle"><button type="button" class="ghost small" id="bulkBtn">📋 Toplu ekle</button></div>
+  <div id="bulkBox" hidden>
+   <label for="bulkText">Her satıra bir film yaz: IMDb linki ya da film adı</label>
+   <textarea id="bulkText" rows="7" placeholder="https://www.imdb.com/title/tt0468569/&#10;Başlangıç&#10;Matrix"></textarea>
+   <div class="row" style="margin-top:10px"><button class="go" type="button" id="bulkGo">Hepsini ekle</button><span class="mut" id="bulkInfo"></span></div>
+   <ul class="bulkLog" id="bulkLog"></ul>
+  </div>
   <div class="status" id="status" aria-live="polite"></div>
   <div class="results" id="results"></div>
 

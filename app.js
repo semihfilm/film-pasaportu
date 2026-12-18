@@ -119,6 +119,41 @@ $("results").addEventListener("click", async e => {
   catch { $("status").textContent = "Film bilgileri alınamadı, tekrar dene."; }
 });
 
+// ---------- toplu ekleme ----------
+$("bulkBtn").addEventListener("click", () => { $("bulkBox").hidden = !$("bulkBox").hidden; if (!$("bulkBox").hidden) $("bulkText").focus(); });
+$("bulkGo").addEventListener("click", async () => {
+  const lines = $("bulkText").value.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  if (!lines.length) return;
+  $("bulkGo").disabled = true;
+  const log = $("bulkLog"); log.innerHTML = "";
+  let ok = 0, skip = 0, fail = 0;
+  const have = new Set(films.map(f => f.tmdb_id).filter(Boolean));
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    $("bulkInfo").textContent = `${i + 1} / ${lines.length} işleniyor…`;
+    const li = document.createElement("li"); log.prepend(li);
+    const label = line.replace(/^\[([^\]]+)\].*$/, "$1").replace(/\(?https?:\/\/\S+\)?/g, "").trim();
+    li.textContent = "⏳ " + (label || line);
+    try {
+      let id = null;
+      const tt = (line.match(/tt\d{7,}/) || [])[0];
+      if (tt) { const r = await tmdb("/find/" + tt, { external_source: "imdb_id" }); id = r.movie_results?.[0]?.id || null; }
+      if (!id && label) { const r = await tmdb("/search/movie", { query: label, include_adult: "false" }); id = r.results?.[0]?.id || null; }
+      if (!id) { li.textContent = "✗ Bulunamadı: " + (label || line); li.className = "bad"; fail++; continue; }
+      if (have.has(id)) { li.textContent = "↺ Zaten duvarda: " + (label || line); li.className = "skip"; skip++; continue; }
+      const m = await details(id);
+      const row = { tmdb_id: m.tmdb_id, title: m.title, original: m.original || null, year: m.year || null, country: m.country || null, genres: m.genres || [], director: m.director || null, runtime: m.runtime || null, plot: m.plot || null, poster: m.poster || null, rating: 0, watched: null, note: null };
+      const res = await sb.from("films").insert(row).select().single();
+      if (res.error) throw res.error;
+      films.push(res.data); have.add(id); ok++;
+      li.textContent = `✓ ${flag(m.country)} ${m.title}${m.year ? " (" + m.year + ")" : ""}`; li.className = "good";
+    } catch (err) { li.textContent = "✗ Eklenemedi: " + (label || line); li.className = "bad"; fail++; }
+  }
+  $("bulkInfo").textContent = `${ok} film eklendi${skip ? `, ${skip} zaten vardı` : ""}${fail ? `, ${fail} bulunamadı` : ""}. Puanları duvardaki yıldızlardan verebilirsin.`;
+  $("bulkGo").disabled = false;
+  if (ok) { $("bulkText").value = ""; render(); }
+});
+
 // ---------- seçim / düzenleme paneli ----------
 function drawStars() { $("stars").innerHTML = [1, 2, 3, 4, 5].map(n => `<button type="button" role="radio" aria-checked="${n === rating}" aria-label="${n} yıldız" data-n="${n}" class="${n <= rating ? "on" : ""}">★</button>`).join(""); }
 $("stars").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const n = +b.dataset.n; rating = rating === n ? 0 : n; drawStars(); });
@@ -172,6 +207,19 @@ $("save").addEventListener("click", async () => {
 
 // ---------- duvar ----------
 $("wall").addEventListener("click", async e => {
+  const rb = e.target.closest("button[data-r]");
+  if (rb) {
+    const fid = rb.closest(".film").dataset.id, fr = films.find(x => x.id === fid); if (!fr) return;
+    const n = +rb.dataset.r, nr = fr.rating === n ? 0 : n;
+    const { error } = await sb.from("films").update({ rating: nr }).eq("id", fid);
+    if (error) return;
+    fr.rating = nr;
+    const st = rb.parentElement;
+    st.querySelectorAll("button").forEach(x => x.classList.toggle("on", +x.dataset.r <= nr));
+    st.querySelector(".rateHint")?.remove();
+    renderTop(); renderTaste();
+    return;
+  }
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const id = b.closest(".film").dataset.id; const f = films.find(x => x.id === id); if (!f) return;
   if (b.dataset.a === "del") {
@@ -204,7 +252,7 @@ function renderWall() {
       <div class="stamp" style="--c:${INK[hash(k) % INK.length]};--rot:${rot}deg;--r:${r}px"><span>${flag(k)}</span>${esc(cname(k))}</div></div>
       <h3>${esc(f.title)}</h3>
       <div class="meta">${esc([f.year, (f.genres || []).slice(0, 2).join(", ")].filter(Boolean).join(" · "))}</div>
-      <div class="st" aria-label="${f.rating || 0} yıldız">${"★".repeat(f.rating || 0)}<span>${"★".repeat(5 - (f.rating || 0))}</span></div>
+      <div class="st" role="radiogroup" aria-label="Puan: ${f.rating || 0} yıldız">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-r="${n}" class="${n <= (f.rating || 0) ? "on" : ""}" aria-label="${n} yıldız">★</button>`).join("")}${f.rating ? "" : `<small class="rateHint">puanla</small>`}</div>
       ${f.note ? `<p class="note">“${esc(f.note)}”</p>` : ""}
       <div class="act"><button data-a="edit">Düzenle</button><button data-a="del">Sil</button></div></article>`;
   }).join("");
